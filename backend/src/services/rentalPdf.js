@@ -1,6 +1,4 @@
-const path = require('path');
-const fs = require('fs');
-const puppeteer = require('puppeteer');
+const { normalizeLanguages, renderDocumentPdf } = require('./documentPdf');
 
 const BLANK_FIELD = '_______________________';
 
@@ -31,15 +29,6 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
-function getLogoBase64() {
-  try {
-    const logoPath = path.resolve(__dirname, '../../../src/assets/Hirata Logo.svg');
-    const base64 = fs.readFileSync(logoPath).toString('base64');
-    return `data:image/svg+xml;base64,${base64}`;
-  } catch {
-    return '';
-  }
-}
 
 const RENTAL_LANGUAGES = {
   pt: {
@@ -304,24 +293,9 @@ const RENTAL_LANGUAGES = {
   }
 };
 
-function buildPuppeteerLaunchOptions() {
-  const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH || undefined;
-  return {
-    headless: true,
-    executablePath,
-    args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-web-security',
-      '--disable-features=IsolateOrigins,site-per-process',
-      '--font-render-hinting=medium',
-    ],
-  };
-}
 
 function buildRentalHtml({ lang = 'pt', isBlank = false, client, veiculo, rentalData }) {
   const template = RENTAL_LANGUAGES[lang] || RENTAL_LANGUAGES.pt;
-  const logoSrc = getLogoBase64();
   
   const B = (v) => isBlank ? BLANK_FIELD : escapeHtml(safeField(v));
 
@@ -600,46 +574,17 @@ function buildRentalHtml({ lang = 'pt', isBlank = false, client, veiculo, rental
   `;
 }
 
-async function generateRentalPdfBuffer({ lang = 'pt', isBlank = false, client, veiculo, rentalData }) {
-  const html = buildRentalHtml({ lang, isBlank, client, veiculo, rentalData });
-  const logoSrc = getLogoBase64();
-  
-  const browser = await puppeteer.launch(buildPuppeteerLaunchOptions());
-
-  try {
-    const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: 'load', timeout: 60000 });
-    await page.evaluateHandle('document.fonts.ready');
-
-    const pdfBuffer = await page.pdf({
-      format: 'A4',
-      printBackground: true,
-      displayHeaderFooter: true,
-      headerTemplate: `
-        <div style="font-size: 8px; width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 0 10mm; font-family: sans-serif;">
-          <img src="${logoSrc}" style="max-height: 40px; width: auto;" />
-          <span style="color: #666;">Hirata Cars Shop - Tel: 090-4255-0003</span>
-        </div>
-      `,
-      footerTemplate: `
-        <div style="font-size: 9px; width: 100%; text-align: center; font-family: sans-serif; color: #444;">
-          <span class="pageNumber"></span> / <span class="totalPages"></span>
-        </div>
-      `,
-      margin: {
-        top: '20mm',
-        right: '10mm',
-        bottom: '15mm',
-        left: '10mm',
-      },
-    });
-
-    return Buffer.from(pdfBuffer);
-  } finally {
-    await browser.close();
+async function generateRentalPdfBuffer({ idiomas, lang, isBlank = false, client, veiculo, rentalData, configuracao = {} }) {
+  const languages = normalizeLanguages(idiomas ?? (lang === undefined ? undefined : [lang]));
+  const secondary = languages.filter(value => value !== 'ja');
+  const documents = (secondary.length ? secondary : ['pt']).map(value => buildRentalHtml({ lang: value, isBlank, client, veiculo, rentalData }));
+  const extra = documents.slice(1).map(html => `<section class="document-language">${html.match(/<body[^>]*>([\s\S]*)<\/body>/)[1]}</section>`).join('');
+  let html = documents[0].replace('</body>', `${extra}</body>`);
+  if (languages.length === 1) {
+    html = html.replace(/(<div class="section-title">[^<]*?) \/ [^<]*(<\/div>)/g, '$1$2');
+    html = html.replace(/ \((FRENTE|LADO ESQ\.|TETO|LADO DIR\.|TRASEIRA)\)/g, '');
   }
+  return renderDocumentPdf(html, configuracao, languages.length === 1);
 }
 
-module.exports = {
-  generateRentalPdfBuffer,
-};
+module.exports = { generateRentalPdfBuffer, buildRentalHtml };

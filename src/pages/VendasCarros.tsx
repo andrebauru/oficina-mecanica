@@ -1,3 +1,4 @@
+import { normalizeDocumentLanguages } from '../components/DocumentLanguages';
 import { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import {
@@ -106,15 +107,15 @@ interface VeiculoCadastro {
 type IdiomaContrato = 'pt' | 'ja' | 'fil' | 'vi' | 'id' | 'en';
 
 const IDIOMAS_CONTRATO_DISPONIVEIS: Array<{ value: IdiomaContrato; label: string }> = [
-  { value: 'pt', label: '🇧🇷 Português' },
   { value: 'ja', label: '🇯🇵 日本語' },
+  { value: 'pt', label: '🇧🇷 Português' },
   { value: 'fil', label: '🇵🇭 Tagalo' },
   { value: 'vi', label: '🇻🇳 Vietnamita' },
   { value: 'id', label: '🇮🇩 Indonésio' },
   { value: 'en', label: '🇺🇸 English' },
 ];
 
-const IDIOMAS_CONTRATO_PADRAO: IdiomaContrato[] = ['pt', 'ja'];
+const IDIOMAS_CONTRATO_PADRAO: IdiomaContrato[] = ['ja', 'pt'];
 
 
 const vendaCarroVazio: VendaCarroFormData = {
@@ -798,10 +799,10 @@ const VendasCarros = () => {
             renderValue={(selected) => (selected as IdiomaContrato[])
               .map((idioma) => IDIOMAS_CONTRATO_DISPONIVEIS.find((item) => item.value === idioma)?.label || idioma)
               .join(', ')}
-            onChange={(e) => setIdiomasContrato(e.target.value as IdiomaContrato[])}
+            onChange={(e) => setIdiomasContrato(normalizeDocumentLanguages(e.target.value as IdiomaContrato[]))}
           >
             {IDIOMAS_CONTRATO_DISPONIVEIS.map((idioma) => (
-              <MenuItem key={idioma.value} value={idioma.value}>{idioma.label}</MenuItem>
+              <MenuItem key={idioma.value} value={idioma.value} disabled={idioma.value === 'ja'}>{idioma.label}</MenuItem>
             ))}
           </Select>
         </FormControl>
@@ -1171,10 +1172,10 @@ const VendasCarros = () => {
                   renderValue={(selected) => (selected as IdiomaContrato[])
                     .map((idioma) => IDIOMAS_CONTRATO_DISPONIVEIS.find((item) => item.value === idioma)?.label || idioma)
                     .join(', ')}
-                  onChange={(e) => setIdiomasContrato(e.target.value as IdiomaContrato[])}
+                  onChange={(e) => setIdiomasContrato(normalizeDocumentLanguages(e.target.value as IdiomaContrato[]))}
                 >
                   {IDIOMAS_CONTRATO_DISPONIVEIS.map((idioma) => (
-                    <MenuItem key={idioma.value} value={idioma.value}>{idioma.label}</MenuItem>
+                    <MenuItem key={idioma.value} value={idioma.value} disabled={idioma.value === 'ja'}>{idioma.label}</MenuItem>
                   ))}
                 </Select>
               </FormControl>

@@ -1,8 +1,9 @@
+import DocumentLanguages, { defaultDocumentLanguages } from '../components/DocumentLanguages';
+import type { DocumentLanguage } from '../components/DocumentLanguages';
 import {
   Box, Grid, Typography, Card, CardContent, CardHeader,
   List, ListItemButton, ListItemText, Divider, Chip, Button, Tooltip,
   Dialog, DialogTitle, DialogContent, DialogActions,
-  FormControl, InputLabel, Select, MenuItem,
   Table, TableBody, TableCell, TableHead, TableRow,
   IconButton, TextField, CircularProgress, Snackbar, Alert,
 } from '@mui/material';
@@ -115,7 +116,7 @@ const Dashboard = () => {
   // ─── Estado: dialog de contrato em branco ────────────────────────────────────
   const [blankType, setBlankType] = useState<'sale' | 'rental' | null>(null);
   const [langSelectOpen, setLangSelectOpen] = useState(false);
-  const [selectedLang, setSelectedLang] = useState<string>('pt');
+  const [selectedLang, setSelectedLang] = useState<DocumentLanguage[]>(defaultDocumentLanguages);
 
   // ─── Estado: calendário de vencimentos ───────────────────────────────────────
   const hoje = new Date();
@@ -197,12 +198,12 @@ const Dashboard = () => {
   // ─── Handlers dos contratos em branco ────────────────────────────────────────
   const handleOpenLangSelect = (type: 'sale' | 'rental') => {
     setBlankType(type);
-    setSelectedLang('pt');
+    setSelectedLang(defaultDocumentLanguages);
     setLangSelectOpen(true);
   };
   const handlePrintBlank = () => {
     if (!blankType) return;
-    window.open(`/api/contracts/blank?type=${blankType}&blank=true&lang=${selectedLang}`, '_blank', 'noopener,noreferrer');
+    window.open(`/api/contracts/blank?type=${blankType}&blank=true&idiomas=${selectedLang.join(',')}`, '_blank', 'noopener,noreferrer');
     setLangSelectOpen(false);
   };
 
@@ -433,24 +434,7 @@ const Dashboard = () => {
       <Dialog open={langSelectOpen} onClose={() => setLangSelectOpen(false)} maxWidth="xs" fullWidth>
         <DialogTitle sx={{ fontWeight: 'bold' }}>Selecione o Idioma do Contrato</DialogTitle>
         <DialogContent>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Escolha o idioma secundário que acompanhará o Japonês (idioma primário) no contrato bilíngue.
-          </Typography>
-          <FormControl fullWidth size="small" sx={{ mt: 1 }}>
-            <InputLabel id="select-lang-label">Idioma Secundário</InputLabel>
-            <Select
-              labelId="select-lang-label"
-              value={selectedLang}
-              label="Idioma Secundário"
-              onChange={(e) => setSelectedLang(e.target.value as string)}
-            >
-              <MenuItem value="pt">🇧🇷 Português (pt-BR)</MenuItem>
-              <MenuItem value="en">🇬🇧 English (en-US)</MenuItem>
-              <MenuItem value="fil">🇵🇭 Filipino (fil-PH)</MenuItem>
-              <MenuItem value="vi">🇻🇳 Tiếng Việt (vi-VN)</MenuItem>
-              <MenuItem value="id">🇮🇩 Bahasa Indonesia (id-ID)</MenuItem>
-            </Select>
-          </FormControl>
+          <DocumentLanguages value={selectedLang} onChange={setSelectedLang} />
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => setLangSelectOpen(false)} color="inherit">Cancelar</Button>

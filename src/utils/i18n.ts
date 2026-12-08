@@ -1,6 +1,14 @@
 // Traduções para português, Filipino, Vietnamita e Japonês
 const translations = {
   pt: {
+    removerItem: 'Remover item',
+    idiomasDocumento: 'Idiomas do documento (日本語 obrigatório)',
+    precoHistoricoIndisponivel: 'Preço histórico indisponível. Informe valores conhecidos para alterar itens ou juros.',
+    precoUnitarioHistorico: 'Preço unitário histórico',
+    subtotal: 'Subtotal',
+    erroGerarPdf: 'Erro ao gerar PDF',
+    erroSalvarOS: 'Erro ao salvar ordem de serviço',
+
     // Menu
     dashboard: 'Dashboard',
     os: 'OS',
@@ -287,6 +295,14 @@ const translations = {
     descricaoSendGrid: 'Configure a API do SendGrid para receber relatórios de contas a receber todo domingo. Deixe a chave em branco para desativar.',
   },
   fil: {
+    removerItem: 'Alisin ang item',
+    idiomasDocumento: 'Mga wika ng dokumento (kailangan ang 日本語)',
+    precoHistoricoIndisponivel: 'Walang makasaysayang presyo. Ilagay ang kilalang presyo bago baguhin ang mga item o interes.',
+    precoUnitarioHistorico: 'Makasaysayang presyo bawat yunit',
+    subtotal: 'Subtotal',
+    erroGerarPdf: 'Hindi nagawa ang PDF',
+    erroSalvarOS: 'Hindi nai-save ang utos ng serbisyo',
+
     // Menu
     dashboard: 'Dashboard',
     os: 'OS',
@@ -557,6 +573,14 @@ const translations = {
     descricaoSendGrid: 'I-configure ang SendGrid API para makatanggap ng mga ulat ng mga dapat bayaran tuwing Linggo. Iwanang blangko ang key para hindi i-activate.',
   },
   vi: {
+    removerItem: 'Xóa mục',
+    idiomasDocumento: 'Ngôn ngữ tài liệu (bắt buộc 日本語)',
+    precoHistoricoIndisponivel: 'Không có giá lịch sử. Nhập giá đã biết trước khi thay đổi mục hoặc lãi suất.',
+    precoUnitarioHistorico: 'Đơn giá lịch sử',
+    subtotal: 'Thành tiền',
+    erroGerarPdf: 'Lỗi tạo PDF',
+    erroSalvarOS: 'Lỗi lưu lệnh sửa chữa',
+
     // Menu
     dashboard: 'Bảng điều khiển',
     os: 'ĐH',
@@ -842,6 +866,14 @@ const translations = {
     descricaoSendGrid: 'Cấu hình API SendGrid để nhận báo cáo các khoản phải thu mỗi Chủ nhật. Để trống key để tắt dịch vụ.',
   },
   ja: {
+    removerItem: '明細を削除',
+    idiomasDocumento: '文書の言語（日本語必須）',
+    precoHistoricoIndisponivel: '履歴価格がありません。明細や利息の変更には既知の価格を入力してください。',
+    precoUnitarioHistorico: '履歴単価',
+    subtotal: '小計',
+    erroGerarPdf: 'PDF生成エラー',
+    erroSalvarOS: '作業指示書の保存エラー',
+
     // メニュー
     dashboard: 'ダッシュボード',
     os: 'OS',

@@ -15,7 +15,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const env = require('./src/config/env');
-const { testConnection, query, normalizeDatabaseError } = require('./src/config/database');
+const { pool, testConnection, query, normalizeDatabaseError } = require('./src/config/database');
 const { sessionTimeout, ONE_HOUR_MS } = require('./src/middleware/sessionTimeout');
 const clientCrmRouter = require('./src/routes/clientCrm');
 const contractsRouter = require('./src/routes/contracts');
@@ -640,6 +640,7 @@ app.use(requireAuth);
 app.use('/api', clientCrmRouter);
 // Usar rotas de contratos
 app.use('/api', contractsRouter);
+app.use('/api/ordens_servico', require('./src/routes/serviceOrders')(pool, safeRoute));
 
 app.get('/api/health', safeRoute(async (_req, res) => {
   try {
@@ -2087,7 +2088,7 @@ app.delete('/api/vendas/:id', safeRoute(async (req, res) => {
 // =============================================================================
 Object.entries(ENTITY_ROUTES).forEach(([resource, entityDef]) => {
   // Pular recursos com rotas customizadas
-  if (resource === 'vendas_carros') return;
+  if (resource === 'vendas_carros' || resource === 'ordens_servico') return;
   if (resource === 'documentos') return;
   if (resource === 'vendas') return;
   if (resource === 'parcelas') return;

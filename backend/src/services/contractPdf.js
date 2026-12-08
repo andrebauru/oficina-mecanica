@@ -1,6 +1,5 @@
-const path = require('path');
-const fs = require('fs');
-const puppeteer = require('puppeteer');
+const contractLabels = require('./contractLabels');
+const { normalizeLanguages, renderDocumentPdf } = require('./documentPdf');
 
 const BLANK_FIELD = '_______________________';
 
@@ -435,7 +434,7 @@ function contractTemplateByLanguage(language = 'pt') {
   return templates[language] || templates.pt;
 }
 
-function buildInstallmentDetailList(pagamento, secLocale) {
+function buildInstallmentDetailList(pagamento, language = 'pt') {
   if (!pagamento?.installments?.length) return '';
   const rows = pagamento.installments.map((item) => {
     const rawDate = new Date(item.data);
@@ -446,7 +445,7 @@ function buildInstallmentDetailList(pagamento, secLocale) {
     const value = formatCurrency(item.valor);
     return `
       <div class="installment-item-line" style="margin-bottom: 4px;">
-        第${item.numero}回 / Parcela ${item.numero} - ${value} - 期日 / Venc.: ${dateStr}
+        第${item.numero}回${language === 'ja' ? '' : ' / ' + escapeHtml(contractLabels[language][16]) + ' ' + item.numero} - ${value} - 期日${language === 'ja' ? '' : ' / ' + escapeHtml(contractLabels[language][21])}: ${dateStr}
       </div>`;
   }).join('');
   return `
@@ -455,10 +454,10 @@ function buildInstallmentDetailList(pagamento, secLocale) {
     </div>`;
 }
 
-function buildBlankInstallmentLines() {
+function buildBlankInstallmentLines(language = 'pt') {
   const rows = [1, 2, 3].map((n) => `
       <div class="installment-item-line" style="margin-bottom: 4px;">
-        第${n}回 / Parcela ${n} - ¥ ______________________ - 期日 / Venc.: ____/___/___
+        第${n}回${language === 'ja' ? '' : ' / ' + escapeHtml(contractLabels[language][16]) + ' ' + n} - ¥ ______________________ - 期日${language === 'ja' ? '' : ' / ' + escapeHtml(contractLabels[language][21])}: ____/___/___
       </div>`).join('');
   return `
     <div class="installment-detail" style="margin-top: 8px; padding: 8px; border: 1px dashed #cbd5e1; border-radius: 4px;">
@@ -466,7 +465,8 @@ function buildBlankInstallmentLines() {
     </div>`;
 }
 
-function buildBilingualSection(jaTemplate, secTemplate, payload, isBlank, logoSrc) {
+function buildBilingualSection(jaTemplate, secTemplate, payload, isBlank, language = 'pt') {
+  const L = index => escapeHtml(contractLabels.ja[index]) + (language === 'ja' ? '' : ' / ' + escapeHtml(contractLabels[language][index]));
   const locale = secTemplate.locale || 'pt-BR';
   const generatedAt = new Date().toLocaleString(locale);
   const cliente = payload.cliente || {};
@@ -504,7 +504,7 @@ function buildBilingualSection(jaTemplate, secTemplate, payload, isBlank, logoSr
     const secParagraphs = secClause.paragraphs.map(p => `<p class="sec-line">${escapeHtml(p)}</p>`).join('');
     return `
       <section class="clause-block" style="margin-bottom: 12px; page-break-inside: avoid;">
-        <h3 class="ja-line" style="margin: 0 0 4px 0; font-size: 12px; font-weight: 700;">${escapeHtml(jaClause.title)}</h3>
+        <h3 class="ja-line" style="margin: 0 0 4px 0; font-size: 12px; font-weight: 700;">${escapeHtml(jaClause.title.split(' / ')[0])}</h3>
         <h3 class="sec-line" style="margin: 0 0 6px 0; font-size: 11px; font-weight: 500; border-left: none; padding-left: 0;">${escapeHtml(secClause.title)}</h3>
         ${jaParagraphs}
         ${secParagraphs}
@@ -518,22 +518,22 @@ function buildBilingualSection(jaTemplate, secTemplate, payload, isBlank, logoSr
         <div class="signature-underline" style="border-bottom: 1px solid #111; width: 100%; height: 35px; margin-bottom: 8px;"></div>
         <p class="signature-label-bilingual">
           <span class="ja-line">販売者（署名・印鑑）</span><br/>
-          <span class="sec-line" style="border-left: none; padding-left: 0; margin-bottom: 0;">VENDEDOR (Assinatura e Carimbo)</span>
+          <span class="sec-line" style="border-left: none; padding-left: 0; margin-bottom: 0;">${escapeHtml(contractLabels[language][26])}</span>
         </p>
       </div>
       <div class="signature-item-explicit" style="flex: 1; text-align: center;">
         <div class="signature-underline" style="border-bottom: 1px solid #111; width: 100%; height: 35px; margin-bottom: 8px;"></div>
         <p class="signature-label-bilingual">
           <span class="ja-line">買主（署名・印鑑）</span><br/>
-          <span class="sec-line" style="border-left: none; padding-left: 0; margin-bottom: 0;">COMPRADOR (Assinatura e Carimbo)</span>
+          <span class="sec-line" style="border-left: none; padding-left: 0; margin-bottom: 0;">${escapeHtml(contractLabels[language][27])}</span>
         </p>
       </div>
     </div>
   `;
 
   const installmentDetail = isBlank
-    ? buildBlankInstallmentLines()
-    : buildInstallmentDetailList(pag, secTemplate.locale);
+    ? buildBlankInstallmentLines(language)
+    : buildInstallmentDetailList(pag, language);
 
   return `
     <section class="contract-page">
@@ -544,18 +544,18 @@ function buildBilingualSection(jaTemplate, secTemplate, payload, isBlank, logoSr
 
       <!-- Section 1: Parties -->
       <section class="section">
-        <div class="section-title">1. 契約当事者 / 1. PARTES CONTRATANTES</div>
+        <div class="section-title">1. ${L(0)}</div>
         <div class="grid-2" style="display: flex; gap: 20px;">
           <div class="grid-col" style="flex: 1;">
             <div class="info-row">
-              <p class="ja-line">売主 (Vendedor): <strong>${empresaNome}</strong></p>
-              <p class="sec-line">Endereço: ${empresaEndereco} &nbsp;|&nbsp; Licença Kobutsu-sho: ${empresaLicenca} &nbsp;|&nbsp; Tel: ${empresaTelefone}</p>
+              <p class="ja-line">${L(1)}: <strong>${empresaNome}</strong></p>
+              <p>${L(3)}: ${empresaEndereco} &nbsp;|&nbsp; ${L(4)}: ${empresaLicenca} &nbsp;|&nbsp; ${L(5)}: ${empresaTelefone}</p>
             </div>
           </div>
           <div class="grid-col" style="flex: 1;">
             <div class="info-row">
-              <p class="ja-line">買主 (Comprador): <strong>${compradorNome}</strong></p>
-              <p class="sec-line">Endereço: ${compradorEndereco} &nbsp;|&nbsp; CNH: ${compradorDoc} &nbsp;|&nbsp; Tel: ${compradorTelefone}</p>
+              <p class="ja-line">${L(2)}: <strong>${compradorNome}</strong></p>
+              <p>${L(3)}: ${compradorEndereco} &nbsp;|&nbsp; ${L(6)}: ${compradorDoc} &nbsp;|&nbsp; ${L(5)}: ${compradorTelefone}</p>
             </div>
           </div>
         </div>
@@ -563,18 +563,18 @@ function buildBilingualSection(jaTemplate, secTemplate, payload, isBlank, logoSr
 
       <!-- Section 2: Vehicle -->
       <section class="section">
-        <div class="section-title">2. 売買物件 (車両) / 2. OBJETO DO CONTRATO (VEÍCULO)</div>
+        <div class="section-title">2. ${L(7)}</div>
         <div class="grid-2" style="display: flex; gap: 20px;">
           <div class="grid-col" style="flex: 1;">
             <div class="info-row">
-              <p class="ja-line">メーカー・モデル / Marca/Modelo: <strong>${vFab} ${vMod}</strong></p>
-              <p class="ja-line">年式 / Ano: <strong>${vAno}</strong></p>
+              <p class="ja-line">${L(8)}: <strong>${vFab} ${vMod}</strong></p>
+              <p class="ja-line">${L(9)}: <strong>${vAno}</strong></p>
             </div>
           </div>
           <div class="grid-col" style="flex: 1;">
             <div class="info-row">
-              <p class="ja-line">ナンバープレート / Placa: <strong>${vPlaca}</strong></p>
-              <p class="ja-line">車台番号 / Chassi: <strong>${vChassi}</strong> &nbsp;|&nbsp; 走行距離 / KM: <strong>${vKm}</strong></p>
+              <p class="ja-line">${L(10)}: <strong>${vPlaca}</strong></p>
+              <p class="ja-line">${L(11)}: <strong>${vChassi}</strong> &nbsp;|&nbsp; ${L(12)}: <strong>${vKm}</strong></p>
             </div>
           </div>
         </div>
@@ -582,18 +582,18 @@ function buildBilingualSection(jaTemplate, secTemplate, payload, isBlank, logoSr
 
       <!-- Section 3: Price & Payment -->
       <section class="section">
-        <div class="section-title">3. 売買代金および支払方法 / 3. VALOR E FORMA DE PAGAMENTO</div>
+        <div class="section-title">3. ${L(13)}</div>
         <div class="grid-2" style="display: flex; gap: 20px; margin-bottom: 8px;">
           <div class="grid-col" style="flex: 1;">
             <div class="info-row">
-              <p class="ja-line">売買総額 / Valor Total: <strong>${totalAmt}</strong></p>
-              <p class="ja-line">頭金（支払済金額） / Entrada/Sinal: <strong>${sinalAmt}</strong></p>
+              <p class="ja-line">${L(14)}: <strong>${totalAmt}</strong></p>
+              <p class="ja-line">${L(15)}: <strong>${sinalAmt}</strong></p>
             </div>
           </div>
           <div class="grid-col" style="flex: 1;">
             <div class="info-row">
-              <p class="ja-line">分割回数 / Parcelas: <strong>${nParcelas}</strong></p>
-              <p class="ja-line">月々の支払額 / Valor da Parcela: <strong>${parcVal}</strong></p>
+              <p class="ja-line">${L(16)}: <strong>${nParcelas}</strong></p>
+              <p class="ja-line">${L(17)}: <strong>${parcVal}</strong></p>
             </div>
           </div>
         </div>
@@ -602,42 +602,32 @@ function buildBilingualSection(jaTemplate, secTemplate, payload, isBlank, logoSr
 
       <!-- Section 4: Clauses -->
       <section class="section">
-        <div class="section-title">4. 一般条項および特約事項 / 4. TERMOS E CONDIÇÕES GERAIS</div>
+        <div class="section-title">4. ${L(18)}</div>
         ${clausesHtml}
       </section>
 
       <!-- Section 5: Signature / Date -->
       <section class="section" style="page-break-inside: avoid;">
-        <div class="section-title">5. 署名捺印 / 5. FORO E ASSINATURAS</div>
+        <div class="section-title">5. ${L(19)}</div>
         <div style="text-align: center; margin-bottom: 15px;">
           <p class="ja-line">両当事者は、上記の内容を正当に合意し同文の契約書を作成します。</p>
-          <p class="sec-line" style="border-left: none; padding-left: 0; margin-bottom: 0;">Por estarem de acordo, assinam o presente instrumento.</p>
+          <p class="sec-line" style="border-left: none; padding-left: 0; margin-bottom: 0;">${escapeHtml(contractLabels[language][28])}</p>
         </div>
-        <p><strong>作成地・日付 / Local e Data:</strong> ${cidade}, ${escapeHtml(toDate(new Date(), locale))}</p>
+        <p><strong>${L(20)}:</strong> ${cidade}, ${escapeHtml(toDate(new Date(), locale))}</p>
         ${signaturesHtml}
       </section>
     </section>
   `;
 }
 
-function getLogoBase64() {
-  try {
-    const logoPath = path.resolve(__dirname, '../../../src/assets/Hirata Logo.svg');
-    const base64 = fs.readFileSync(logoPath).toString('base64');
-    return `data:image/svg+xml;base64,${base64}`;
-  } catch {
-    return '';
-  }
-}
 
 function buildContractHtml({ idiomas = ['pt', 'ja'], payload, isBlank = false }) {
-  const secondaryLang = (Array.isArray(idiomas) ? idiomas : [idiomas])
-    .find((l) => l !== 'ja') || 'pt';
-
+  const languages = normalizeLanguages(idiomas);
   const jaTemplate = contractTemplateByLanguage('ja');
-  const secTemplate = contractTemplateByLanguage(secondaryLang);
-  const logoSrc = getLogoBase64();
-  const section = buildBilingualSection(jaTemplate, secTemplate, payload, isBlank, logoSrc);
+  const secondary = languages.filter(lang => lang !== 'ja');
+  const section = (secondary.length ? secondary : ['ja']).map((lang, index) =>
+    `<div class="${index ? 'document-language' : ''}" data-document-language="${lang}">${buildBilingualSection(jaTemplate, contractTemplateByLanguage(lang), payload, isBlank, lang)}</div>`
+  ).join('');
 
   return `
     <!doctype html>
@@ -738,7 +728,8 @@ function buildContractHtml({ idiomas = ['pt', 'ja'], payload, isBlank = false })
  * Retorna uma string HTML que começa com page-break-before:always para
  * ser concatenada diretamente ao HTML do contrato antes do </body>.
  */
-function buildCarneHtml(parcelas, clienteNome, veiculoInfo) {
+function buildCarneHtml(parcelas, clienteNome, veiculoInfo, idiomas) {
+  const L = index => normalizeLanguages(idiomas).map(lang => escapeHtml(contractLabels[lang][index])).join(' / ');
   if (!Array.isArray(parcelas) || parcelas.length === 0) return '';
 
   const currency = (v) =>
@@ -775,7 +766,7 @@ function buildCarneHtml(parcelas, clienteNome, veiculoInfo) {
               vertical-align:middle;
               margin-right:6px;
             "></span>
-            <span style="font-size:11px; font-weight:700; color:#334155;">[ &nbsp; ] Pago / 支払済</span>
+            <span style="font-size:11px; font-weight:700; color:#334155;">[ &nbsp; ] ${L(25)}</span>
           </td>
         </tr>`;
       }
@@ -800,12 +791,12 @@ function buildCarneHtml(parcelas, clienteNome, veiculoInfo) {
         margin-bottom: 18px;
       ">
         <h2 style="margin:0 0 6px; font-size:20px; font-weight:800; color:#1e293b; letter-spacing:0.5px;">
-          分割払い手帳 / CARNÊ DE PARCELAS
+          ${L(22)}
         </h2>
         <p style="margin:4px 0 0; font-size:12px; color:#374151;">
-          Cliente / 買主: <strong>${escapeHtml(clienteNome || '—')}</strong>
+          ${L(2)}: <strong>${escapeHtml(clienteNome || '—')}</strong>
           &nbsp;&nbsp;|&nbsp;&nbsp;
-          Veículo / 車両: <strong>${escapeHtml(veiculoInfo || '—')}</strong>
+          ${L(7)}: <strong>${escapeHtml(veiculoInfo || '—')}</strong>
         </p>
       </div>
 
@@ -819,10 +810,10 @@ function buildCarneHtml(parcelas, clienteNome, veiculoInfo) {
       ">
         <thead>
           <tr style="background:#1e293b; color:#fff;">
-            <th style="padding:10px 12px; text-align:center; font-size:11px; width:70px; border:1px solid #334155;">Parcela / 回数</th>
-            <th style="padding:10px 12px; text-align:center; font-size:11px; border:1px solid #334155;">Vencimento / 支払期日</th>
-            <th style="padding:10px 12px; text-align:right;  font-size:11px; border:1px solid #334155;">Valor / 金額</th>
-            <th style="padding:10px 12px; text-align:center; font-size:11px; width:180px; border:1px solid #334155;">Situação / 状況</th>
+            <th style="padding:10px 12px; text-align:center; font-size:11px; width:70px; border:1px solid #334155;">${L(16)}</th>
+            <th style="padding:10px 12px; text-align:center; font-size:11px; border:1px solid #334155;">${L(21)}</th>
+            <th style="padding:10px 12px; text-align:right;  font-size:11px; border:1px solid #334155;">${L(23)}</th>
+            <th style="padding:10px 12px; text-align:center; font-size:11px; width:180px; border:1px solid #334155;">${L(24)}</th>
           </tr>
         </thead>
         <tbody>
@@ -833,9 +824,7 @@ function buildCarneHtml(parcelas, clienteNome, veiculoInfo) {
       <!-- Aviso Legal do Carnê -->
       <div style="margin-top:18px; padding:10px 14px; background:#f8fafc; border-radius:4px; border:1px solid #e2e8f0; text-align:center;">
         <p style="margin:0; font-size:10px; color:#475569; line-height:1.4;">
-          Este carnê é parte integrante do Contrato de Compra e Venda com Reserva de Domínio e Cláusula de Execução Forçada (Kosei Shosho).
-          <br/>
-          このカルネは所有権留保および強制執行認諾条項付き売買契約書の不可分の一部です。
+          ${L(29)}
         </p>
       </div>
 
@@ -847,16 +836,16 @@ function buildCarneHtml(parcelas, clienteNome, veiculoInfo) {
             Hirata Cars Shop
           </div>
           <div style="font-size: 10px; color: #64748b;">
-            (Vendedor - Hirata Cars / 売主)
+            ${L(1)}
           </div>
         </div>
         <div style="flex: 1; text-align: center;">
           <div style="border-top: 1.5px solid #334155; margin-bottom: 6px;"></div>
           <div style="font-size: 11px; font-weight: bold; color: #1e293b;">
-            ${escapeHtml(clienteNome || 'Comprador')}
+            ${escapeHtml(clienteNome || contractLabels.ja[2])}
           </div>
           <div style="font-size: 10px; color: #64748b;">
-            (Comprador - Ciente dos Vencimentos / 買主・支払期日確認済)
+            ${L(30)}
           </div>
         </div>
       </div>
@@ -865,20 +854,6 @@ function buildCarneHtml(parcelas, clienteNome, veiculoInfo) {
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
-function buildPuppeteerLaunchOptions() {
-  const executablePath = process.env.PUPPETEER_EXECUTABLE_PATH || undefined;
-  return {
-    headless: true,
-    executablePath,
-    args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-web-security',
-      '--disable-features=IsolateOrigins,site-per-process',
-      '--font-render-hinting=medium',
-    ],
-  };
-}
 
 /**
  * @param {object} opts
@@ -898,7 +873,11 @@ async function generateContractPdfBuffer({ idiomas = ['pt', 'ja'], isBlank = fal
     venda: venda || {},
     cliente: cliente || {},
     documento: documento || null,
-    configuracao: configuracao || {},
+    configuracao: {
+      ...configuracao,
+      nomeEmpresa: configuracao?.nomeEmpresa ?? configuracao?.nome_empresa,
+      numeroAutorizacao: configuracao?.numeroAutorizacao ?? configuracao?.numero_autorizacao,
+    },
     veiculo: isBlank
       ? { fabricante: '', modelo: '', ano: '', chassi: '', placa: '', km: '' }
       : getVehicleData(venda, veiculo),
@@ -924,51 +903,18 @@ async function generateContractPdfBuffer({ idiomas = ['pt', 'ja'], isBlank = fal
       : [];
 
   const carneBloco = (!isBlank && parcelasArray.length > 0)
-    ? buildCarneHtml(parcelasArray, clienteNome, veiculoInfo)
+    ? buildCarneHtml(parcelasArray, clienteNome, veiculoInfo, idiomas)
     : '';
 
   // Injeta o bloco do carnê imediatamente antes de </body>
   const html = carneBloco
     ? contractHtml.replace('</body>', `${carneBloco}</body>`)
     : contractHtml;
-  const logoSrc = getLogoBase64();
-  const browser = await puppeteer.launch(buildPuppeteerLaunchOptions());
-
-  try {
-    const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: 'load', timeout: 60000 });
-    await page.evaluateHandle('document.fonts.ready');
-
-    const pdfBuffer = await page.pdf({
-      format: 'A4',
-      printBackground: true,
-      displayHeaderFooter: true,
-      headerTemplate: `
-        <div style="font-size: 8px; width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 0 10mm; font-family: sans-serif;">
-          <img src="${logoSrc}" style="max-height: 40px; width: auto;" />
-          <span style="color: #666;">Hirata Cars Shop</span>
-        </div>
-      `,
-      footerTemplate: `
-        <div style="font-size: 9px; width: 100%; text-align: center; font-family: sans-serif; color: #444;">
-          <span class="pageNumber"></span> / <span class="totalPages"></span>
-        </div>
-      `,
-      margin: {
-        top: '20mm',
-        right: '10mm',
-        bottom: '15mm',
-        left: '10mm',
-      },
-    });
-
-    return Buffer.from(pdfBuffer);
-  } finally {
-    await browser.close();
-  }
+  return renderDocumentPdf(html, configuracao || {}, normalizeLanguages(idiomas).length === 1);
 }
 
 module.exports = {
   generateContractPdfBuffer,
+  buildContractHtml,
 };
 

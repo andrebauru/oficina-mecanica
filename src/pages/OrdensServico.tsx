@@ -41,10 +41,18 @@ import { LocalizationProvider, DatePicker } from '@mui/x-date-pickers';
 import 'dayjs/locale/pt-br';
 import dayjs, { Dayjs } from 'dayjs';
 import { formatCurrency } from '../utils/formatters'; // Importar a função de formatação de moeda
-import HirataLogo from '../assets/Hirata Logo.svg';
+import DocumentLanguages, { defaultDocumentLanguages } from '../components/DocumentLanguages';
+import type { DocumentLanguage } from '../components/DocumentLanguages';
 import { useLanguage } from '../components/LanguageContext';
 
+interface OrdemItem {
+  tipo: 'peca' | 'servico'; referencia: string; descricao: string;
+  quantidade: number; precoUnitario: number | null; subtotal: number | null;
+}
 interface OrdemServico {
+  itensLegados?: boolean;
+  itens: OrdemItem[];
+  valorBase?: number;
   id: string;
   veiculoId: string;
   dataEntrada: string;
@@ -94,6 +102,8 @@ interface Peca {
 }
 
 interface OrdemServicoFormData {
+  itensLegados?: boolean;
+  itens: OrdemItem[];
   veiculoId: string;
   dataEntrada: Dayjs;
   dataSaida: Dayjs | null;
@@ -117,6 +127,7 @@ const statusOptions = [
 ];
 
 const ordemVazia: OrdemServicoFormData = {
+  itens: [],
   veiculoId: '',
   dataEntrada: dayjs(),
   dataSaida: null,
@@ -132,6 +143,7 @@ const ordemVazia: OrdemServicoFormData = {
 
 const OrdensServico = () => {
   const { t } = useLanguage();
+  const [documentLanguages, setDocumentLanguages] = useState<DocumentLanguage[]>(defaultDocumentLanguages);
   const [searchParams] = useSearchParams();
   const highlightId = searchParams.get('highlight');
   const highlightRef = useRef<HTMLTableRowElement | null>(null);
@@ -164,20 +176,16 @@ const OrdensServico = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [ordensRes, veiculosRes, clientesRes, servicosRes, pecasRes] = await Promise.all([
-        axios.get('/api/ordens_servico'),
-        axios.get('/api/veiculos'),
-        axios.get('/api/clientes'),
-        axios.get('/api/servicos'),
-        axios.get('/api/pecas')
+      const [ordensRes, catalogoRes] = await Promise.all([
+        axios.get<OrdemServico[]>('/api/ordens_servico'),
+        axios.get<{ veiculos: Veiculo[]; clientes: Cliente[]; servicos: Servico[]; pecas: Peca[] }>('/api/ordens_servico/catalogo'),
       ]);
-      const ordensData = ordensRes.data;
-      setOrdens(ordensData);
-      setOrdensFiltered(ordensData);
-      setVeiculos(veiculosRes.data);
-      setClientes(clientesRes.data);
-      setServicos(servicosRes.data);
-      setPecas(pecasRes.data);
+      setOrdens(ordensRes.data);
+      setOrdensFiltered(ordensRes.data);
+      setVeiculos(catalogoRes.data.veiculos);
+      setClientes(catalogoRes.data.clientes);
+      setServicos(catalogoRes.data.servicos);
+      setPecas(catalogoRes.data.pecas);
     } catch (error) {
       console.error('Erro ao buscar dados:', error);
       setSnackbar({
@@ -207,6 +215,8 @@ const OrdensServico = () => {
       const veiculoOrdem = veiculos.find(v => v.id === ordem.veiculoId);
       setClienteIdFiltro(veiculoOrdem?.clienteId || '');
       setFormData({
+        itensLegados: ordem.itensLegados,
+        itens: ordem.itens.map(item => ({ ...item })),
         veiculoId: ordem.veiculoId,
         dataEntrada: dayjs(ordem.dataEntrada),
         dataSaida: ordem.dataSaida ? dayjs(ordem.dataSaida) : null,
@@ -215,7 +225,7 @@ const OrdensServico = () => {
         servicosIds: ordem.servicosIds,
         pecasIds: ordem.pecasIds,
         valorTotal: ordem.valorTotal,
-        valorBase: 0,
+        valorBase: ordem.valorBase ?? ordem.valorTotal,
         parcelas: ordem.parcelas ?? 1,
         juros: ordem.juros ?? 0
       });
@@ -258,88 +268,29 @@ const OrdensServico = () => {
   };
 
   const handleMultiSelectChange = (e: SelectChangeEvent<string[]>, field: 'servicosIds' | 'pecasIds') => {
-    const { value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [field]: value
+    const selected = typeof e.target.value === 'string' ? e.target.value.split(',') : e.target.value;
+    const tipo: OrdemItem['tipo'] = field === 'pecasIds' ? 'peca' : 'servico';
+    setFormData(prev => ({ ...prev, [field]: selected, itensLegados: false,
+      itens: [...prev.itens.filter(item => item.tipo !== tipo), ...selected.map(referencia => {
+        const saved = prev.itens.find(item => item.tipo === tipo && item.referencia === referencia);
+        if (saved) return saved;
+        const part = pecas.find(item => item.id === referencia);
+        const service = servicos.find(item => item.id === referencia);
+        const precoUnitario = Number(tipo === 'peca' ? part?.preco : service?.valor);
+        return { tipo, referencia, descricao: (tipo === 'peca' ? part?.nome : service?.nome) || referencia, quantidade: 1, precoUnitario, subtotal: precoUnitario };
+      })],
     }));
   };
-
-  // Calcular valor total baseado nos serviços, peças, juros selecionados
   useEffect(() => {
-    let total = 0;
-
-    // Somar valor dos serviços
-    formData.servicosIds.forEach(servicoId => {
-      const servico = servicos.find(s => s.id === servicoId);
-      if (servico) {
-        total += servico.valor;
-      }
-    });
-
-    // Somar valor das peças
-    formData.pecasIds.forEach(pecaId => {
-      const peca = pecas.find(p => p.id === pecaId);
-      if (peca) {
-        total += peca.preco;
-      }
-    });
-
-    const valorComJuros = total * (1 + formData.juros / 100);
-    setFormData(prev => ({
-      ...prev,
-      valorBase: total,
-      valorTotal: valorComJuros
-    }));
-  }, [formData.servicosIds, formData.pecasIds, formData.juros, servicos, pecas]);
-
-  const verificarEstoque = (pecasIds: string[]): boolean => {
-    for (const pecaId of pecasIds) {
-      const peca = pecas.find(p => p.id === pecaId);
-      if (peca && peca.quantidade <= 0) {
-        setSnackbar({
-          open: true,
-          message: `Peça ${peca.nome} não possui estoque disponível`,
-          severity: 'error'
-        });
-        return false;
-      }
-    }
-    return true;
-  };
-
-  const atualizarEstoque = async (pecasIds: string[]) => {
-    for (const pecaId of pecasIds) {
-      const peca = pecas.find(p => p.id === pecaId);
-      if (peca) {
-        await axios.put(`/api/pecas/${pecaId}`, {
-          ...peca,
-          quantidade: peca.quantidade - 1
-        });
-      }
-    }
-  };
-
-  const restaurarEstoque = async (pecasIds: string[]) => {
-    for (const pecaId of pecasIds) {
-      const peca = pecas.find(p => p.id === pecaId);
-      if (peca) {
-        await axios.put(`/api/pecas/${pecaId}`, {
-          ...peca,
-          quantidade: peca.quantidade + 1
-        });
-      }
-    }
-  };
+    if ((formData.itensLegados && formData.itens.length === 0) || formData.itens.some(item => item.precoUnitario === null)) return;
+    const total = Math.round(formData.itens.reduce((sum, item) => sum + (item.precoUnitario ?? 0) * item.quantidade, 0) * 100) / 100;
+    setFormData(prev => ({ ...prev, valorBase: total, valorTotal: Math.round(total * (1 + prev.juros / 100) * 100) / 100 }));
+  }, [formData.itens, formData.juros, formData.itensLegados]);
 
   const handleSubmit = async () => {
     try {
       if (!formData.veiculoId) {
         setSnackbar({ open: true, message: 'Selecione um veículo', severity: 'error' });
-        return;
-      }
-      // Verificar estoque disponível
-      if (!verificarEstoque(formData.pecasIds)) {
         return;
       }
 
@@ -358,15 +309,7 @@ const OrdensServico = () => {
       };
 
       if (editingId) {
-        // Buscar ordem antiga para comparar peças
-        // (ordemAntiga já obtida acima)
-        const novasPecas = formData.pecasIds.filter(p => !ordemAntiga?.pecasIds.includes(p));
-        const pecasRemovidas = ordemAntiga?.pecasIds.filter(p => !formData.pecasIds.includes(p)) ?? [];
-
         await axios.put(`/api/ordens_servico/${editingId}`, ordemData);
-        await restaurarEstoque(pecasRemovidas);
-        await atualizarEstoque(novasPecas);
-
         setSnackbar({
           open: true,
           message: 'Ordem de serviço atualizada com sucesso',
@@ -374,7 +317,7 @@ const OrdensServico = () => {
         });
       } else {
         await axios.post('/api/ordens_servico', ordemData);
-        await atualizarEstoque(formData.pecasIds);
+
 
         setSnackbar({
           open: true,
@@ -388,7 +331,7 @@ const OrdensServico = () => {
       console.error('Erro ao salvar ordem de serviço:', error);
       setSnackbar({
         open: true,
-        message: 'Erro ao salvar ordem de serviço',
+        message: axios.isAxiosError<{ message?: string }>(error) ? error.response?.data?.message || t('erroSalvarOS') : t('erroSalvarOS'),
         severity: 'error'
       });
     }
@@ -407,10 +350,6 @@ const OrdensServico = () => {
   const handleDelete = async () => {
     if (ordemParaDeletar) {
       try {
-        const ordemADeletar = ordens.find(o => o.id === ordemParaDeletar);
-        if (ordemADeletar) {
-          await restaurarEstoque(ordemADeletar.pecasIds);
-        }
         await axios.delete(`/api/ordens_servico/${ordemParaDeletar}`);
         setSnackbar({
           open: true,
@@ -485,288 +424,18 @@ const OrdensServico = () => {
         return 'default';
     }
   };
-  const handlePrintOrdem = (ordem: OrdemServico) => {
-    // Buscar informações relacionadas
-    const veiculo = veiculos.find(v => v.id === ordem.veiculoId);
-    const cliente = veiculo ? clientes.find(c => c.id === veiculo.clienteId) : null;
-
-    // Buscar serviços e peças
-    const servicosSelecionados = servicos.filter(s => ordem.servicosIds.includes(s.id));
-    const pecasSelecionadas = pecas.filter(p => ordem.pecasIds.includes(p.id));
-
-    // Criar conteúdo para impressão
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) {
-      setSnackbar({
-        open: true,
-        message: 'Não foi possível abrir a janela de impressão. Verifique se o bloqueador de pop-ups está desativado.',
-        severity: 'error'
+  const handlePrintOrdem = async (ordem: OrdemServico) => {
+    try {
+      const response = await axios.get(`/api/ordens_servico/${encodeURIComponent(ordem.id)}/pdf`, {
+        params: { idiomas: documentLanguages.join(',') }, responseType: 'blob',
       });
-      return;
+      const url = URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
+      const link = document.createElement('a');
+      link.href = url; link.download = `ordem-${ordem.id}.pdf`; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch {
+      setSnackbar({ open: true, message: t('erroGerarPdf'), severity: 'error' });
     }
-
-    // Estilo para a página de impressão
-    const logoUrl = `${window.location.origin}${HirataLogo}`;
-
-    const valorBase = servicosSelecionados.reduce((acc, s) => acc + s.valor, 0) +
-      pecasSelecionadas.reduce((acc, p) => acc + p.preco, 0);
-    const juros = ordem.juros ?? 0;
-    const parcelas = ordem.parcelas ?? 1;
-    const valorParcela = parcelas > 0 ? ordem.valorTotal / parcelas : ordem.valorTotal;
-
-    const printContent = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Ordem de Serviço #${ordem.id}</title>
-        <style>
-          body {
-            font-family: Arial, sans-serif;
-            margin: 20px;
-            color: #333;
-            position: relative;
-          }
-          .watermark {
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            width: 60%;
-            opacity: 0.5;
-            pointer-events: none;
-            z-index: -1;
-          }
-          .header {
-            text-align: center;
-            margin-bottom: 20px;
-            border-bottom: 2px solid #0d47a1;
-            padding-bottom: 10px;
-          }
-          .title {
-            font-size: 24px;
-            font-weight: bold;
-            color: #0d47a1;
-          }
-          .section {
-            margin-bottom: 20px;
-          }
-          .section-title {
-            font-size: 18px;
-            font-weight: bold;
-            margin-bottom: 10px;
-            background-color: #f5f5f5;
-            padding: 5px;
-          }
-          .info-row {
-            display: flex;
-            margin-bottom: 5px;
-          }
-          .info-label {
-            font-weight: bold;
-            width: 150px;
-          }
-          .info-value {
-            flex: 1;
-          }
-          table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-bottom: 20px;
-          }
-          th, td {
-            border: 1px solid #ddd;
-            padding: 8px;
-            text-align: left;
-          }
-          th {
-            background-color: #f5f5f5;
-          }
-          .total {
-            text-align: right;
-            font-weight: bold;
-            font-size: 18px;
-            margin-top: 20px;
-            border-top: 2px solid #0d47a1;
-            padding-top: 10px;
-          }
-          .footer {
-            margin-top: 50px;
-            text-align: center;
-            font-size: 12px;
-            color: #666;
-          }
-          .signature {
-            margin-top: 50px;
-            display: flex;
-            justify-content: space-between;
-          }
-          .signature-line {
-            width: 200px;
-            border-top: 1px solid #333;
-            margin-top: 10px;
-            text-align: center;
-          }
-          @media print {
-            .no-print {
-              display: none;
-            }
-          }
-        </style>
-      </head>
-      <body>
-        <img class="watermark" src="${logoUrl}" alt="" />
-        <div class="header">
-          <div class="title">ORDEM DE SERVIÇO #${ordem.id}</div>
-          <div>Oficina Mecânica</div>
-        </div>
-        
-        <div class="section">
-          <div class="section-title">Informações do Cliente</div>
-          <div class="info-row">
-            <div class="info-label">Nome:</div>
-            <div class="info-value">${cliente ? cliente.nome : 'Cliente não encontrado'}</div>
-          </div>
-          <div class="info-row">
-            <div class="info-label">Telefone:</div>
-            <div class="info-value">${cliente ? cliente.telefone : '-'}</div>
-          </div>
-          <div class="info-row">
-            <div class="info-label">Email:</div>
-            <div class="info-value">${cliente ? cliente.email : '-'}</div>
-          </div>
-        </div>
-        
-        <div class="section">
-          <div class="section-title">Informações do Veículo</div>
-          <div class="info-row">
-            <div class="info-label">Marca/Modelo:</div>
-            <div class="info-value">${veiculo ? `${veiculo.marca} ${veiculo.modelo}` : 'Veículo não encontrado'}</div>
-          </div>
-          <div class="info-row">
-            <div class="info-label">Placa:</div>
-            <div class="info-value">${veiculo ? veiculo.placa : '-'}</div>
-          </div>
-          <div class="info-row">
-            <div class="info-label">Ano:</div>
-            <div class="info-value">${veiculo ? veiculo.ano : '-'}</div>
-          </div>
-        </div>
-        
-        <div class="section">
-          <div class="section-title">Detalhes da Ordem</div>
-          <div class="info-row">
-            <div class="info-label">Data de Entrada:</div>
-            <div class="info-value">${new Date(ordem.dataEntrada).toLocaleDateString('pt-BR')}</div>
-          </div>
-          <div class="info-row">
-            <div class="info-label">Data de Saída:</div>
-            <div class="info-value">${ordem.dataSaida ? new Date(ordem.dataSaida).toLocaleDateString('pt-BR') : 'Pendente'}</div>
-          </div>
-          <div class="info-row">
-            <div class="info-label">Status:</div>
-            <div class="info-value">${ordem.status}</div>
-          </div>
-          <div class="info-row">
-            <div class="info-label">Descrição:</div>
-            <div class="info-value">${ordem.descricao || 'Nenhuma descrição fornecida'}</div>
-          </div>
-        </div>
-        
-        <div class="section">
-          <div class="section-title">Serviços Realizados</div>
-          <table>
-            <thead>
-              <tr>
-                <th>Serviço</th>
-                <th>Descrição</th>
-                <th>Tempo Estimado</th>
-                <th>Valor</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${servicosSelecionados.length > 0 ?
-        servicosSelecionados.map(servico => `
-                  <tr>
-                    <td>${servico.nome}</td>
-                    <td>${servico.descricao}</td>
-                    <td>${servico.tempoEstimado}</td>
-                    <td>${formatCurrency(servico.valor)}</td>
-                  </tr>
-                `).join('') :
-        '<tr><td colspan="4" style="text-align: center">Nenhum serviço registrado</td></tr>'
-      }
-            </tbody>
-          </table>
-        </div>
-        
-        <div class="section">
-          <div class="section-title">Peças Utilizadas</div>
-          <table>
-            <thead>
-              <tr>
-                <th>Peça</th>
-                <th>Código</th>
-                <th>Marca</th>
-                <th>Valor</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${pecasSelecionadas.length > 0 ?
-        pecasSelecionadas.map(peca => `
-                  <tr>
-                    <td>${peca.nome}</td>
-                    <td>${peca.codigo}</td>
-                    <td>${peca.marca}</td>
-                    <td>${formatCurrency(peca.preco)}</td>
-                  </tr>
-                `).join('') :
-        '<tr><td colspan="4" style="text-align: center">Nenhuma peça utilizada</td></tr>'
-      }
-            </tbody>
-          </table>
-        </div>
-        
-        <div class="total">
-          Valor Base: ${formatCurrency(valorBase)}
-        </div>
-        ${juros > 0 ? `<div class="total" style="font-size:14px">Juros: ${juros}%</div>` : ''}
-        <div class="total">
-          Valor Total: ${formatCurrency(ordem.valorTotal)}
-        </div>
-        ${parcelas > 1 ? `<div class="total" style="font-size:14px">${parcelas}x de ${formatCurrency(valorParcela)}</div>` : ''}
-        
-        <div class="signature">
-          <div>
-            <div class="signature-line">Assinatura do Cliente</div>
-          </div>
-          <div>
-            <div class="signature-line">Assinatura do Responsável</div>
-          </div>
-        </div>
-        
-        <div class="footer">
-          <p>Oficina Mecânica - Documento gerado em ${new Date().toLocaleDateString('pt-BR')} às ${new Date().toLocaleTimeString('pt-BR')}</p>
-        </div>
-        
-        <div class="no-print" style="text-align: center; margin-top: 20px;">
-          <button onclick="window.print();" style="padding: 10px 20px; background-color: #0d47a1; color: white; border: none; border-radius: 4px; cursor: pointer;">
-            Imprimir
-          </button>
-        </div>
-      </body>
-      </html>
-    `;
-
-    printWindow.document.open();
-    printWindow.document.write(printContent);
-    printWindow.document.close();
-
-    // Dar tempo para carregar o conteúdo antes de imprimir
-    printWindow.onload = function () {
-      printWindow.focus();
-      // Opcional: imprimir automaticamente
-      // printWindow.print();
-    };
   };
 
   const handleFiltroChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -874,6 +543,10 @@ const OrdensServico = () => {
         >
           Nova Ordem de Serviço
         </Button>
+      </Box>
+
+      <Box sx={{ maxWidth: 600, mb: 2 }}>
+        <DocumentLanguages value={documentLanguages} onChange={setDocumentLanguages} />
       </Box>
 
       <Box sx={{ mb: 3 }}>
@@ -1202,6 +875,22 @@ const OrdensServico = () => {
                   ))}
                 </Select>
               </FormControl>
+            </Grid>
+            <Grid item xs={12}>
+              {formData.itens.some(item => item.precoUnitario === null) && <Alert severity="warning">{t('precoHistoricoIndisponivel')}</Alert>}
+              {formData.itens.map((item, index) => <Box key={`${item.tipo}:${item.referencia}`} sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, my: 1 }}>
+                <TextField label={t('descricao')} value={item.descricao} onChange={event => setFormData(prev => ({ ...prev, itens: prev.itens.map((entry, i) => i === index ? { ...entry, descricao: event.target.value } : entry) }))} />
+                <TextField label={t('quantidade')} type="number" inputProps={{ min: 1, step: 1 }} value={item.quantidade}
+                  onChange={event => setFormData(prev => ({ ...prev, itens: prev.itens.map((entry, i) => i === index ? { ...entry, quantidade: Number(event.target.value) } : entry) }))} />
+                <TextField label={t('precoUnitarioHistorico')} type="number" inputProps={{ min: 0, step: 0.01 }} value={item.precoUnitario ?? ''}
+                  onChange={event => setFormData(prev => ({ ...prev, itens: prev.itens.map((entry, i) => i === index ? { ...entry, precoUnitario: event.target.value === '' ? null : Number(event.target.value) } : entry) }))} />
+                <IconButton aria-label={t('removerItem')} onClick={() => setFormData(prev => ({ ...prev, itensLegados: false,
+                  itens: prev.itens.filter((_, i) => i !== index),
+                  pecasIds: item.tipo === 'peca' ? prev.pecasIds.filter(id => id !== item.referencia) : prev.pecasIds,
+                  servicosIds: item.tipo === 'servico' ? prev.servicosIds.filter(id => id !== item.referencia) : prev.servicosIds,
+                }))}><DeleteIcon /></IconButton>
+                <Typography>{t('subtotal')}: {item.precoUnitario === null ? '—' : formatCurrency(item.precoUnitario * item.quantidade)}</Typography>
+              </Box>)}
             </Grid>
             <Grid item xs={12} sm={6}>
               <TextField

@@ -17,7 +17,7 @@ const env = {
     host: required('DB_HOST'),
     port: Number(process.env.DB_PORT) || 3306,
     user: required('DB_USER'),
-    password: required('DB_PASSWORD'),
+    password: required('DB_PASSWORD', process.env.DB_PASS),
     database: required('DB_NAME'),
     waitForConnections: true,
     connectionLimit: 10,

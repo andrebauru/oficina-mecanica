@@ -5,9 +5,10 @@ const { query } = require('../config/database');
 const { v4: uuidv4 } = require('uuid');
 const { generateContractPdfBuffer } = require('../services/contractPdf');
 
+const { normalizeLanguages } = require('../services/documentPdf');
 const router = express.Router();
 const CONTRACTS_DIR = path.join(__dirname, '../../uploads/contracts');
-const DEFAULT_CONTRACT_LANGUAGES = ['pt', 'ja'];
+const DEFAULT_CONTRACT_LANGUAGES = ['ja', 'pt'];
 const VALID_CONTRACT_LANGUAGES = ['pt', 'ja', 'fil', 'vi', 'id', 'en'];
 
 function ensureContractsDir() {
@@ -44,7 +45,7 @@ function normalizeContractLanguages(payload) {
 
   const invalid = normalized.filter((idioma) => !VALID_CONTRACT_LANGUAGES.includes(idioma));
   return {
-    idiomas: normalized.filter((idioma) => VALID_CONTRACT_LANGUAGES.includes(idioma)),
+    idiomas: normalizeLanguages(normalized.filter((idioma) => VALID_CONTRACT_LANGUAGES.includes(idioma))),
     invalid,
   };
 }
@@ -546,12 +547,15 @@ router.post('/contracts/generate', async (req, res) => {
 router.get('/contracts/blank', async (req, res) => {
   try {
     const type = req.query.type || 'sale';
-    const lang = VALID_CONTRACT_LANGUAGES.includes(req.query.lang) ? req.query.lang : 'pt';
+    const idiomas = normalizeLanguages(req.query.idiomas ?? (req.query.lang ? [req.query.lang] : undefined));
+    const configRows = await query('SELECT * FROM configuracoes LIMIT 1');
+    const configuracao = configRows[0] || {};
 
     if (type === 'rental') {
       const { generateRentalPdfBuffer } = require('../services/rentalPdf');
       const pdfBuffer = await generateRentalPdfBuffer({
-        lang,
+        idiomas,
+        configuracao,
         isBlank: true,
         client: null,
         veiculo: null,
@@ -562,13 +566,13 @@ router.get('/contracts/blank', async (req, res) => {
       return res.send(pdfBuffer);
     } else {
       const pdfBuffer = await generateContractPdfBuffer({
-        idiomas: [lang],
+        idiomas,
         isBlank: true,
         venda: null,
         cliente: null,
         documento: null,
         veiculo: null,
-        configuracao: null,
+        configuracao,
       });
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', 'inline; filename="contrato-venda-em-branco.pdf"');
@@ -576,7 +580,7 @@ router.get('/contracts/blank', async (req, res) => {
     }
   } catch (error) {
     console.error('Erro ao gerar contrato em branco:', error);
-    return res.status(500).json({ message: 'Erro ao gerar contrato em branco', error: error.message });
+    return res.status(error.statusCode || 500).json({ message: 'Erro ao gerar contrato em branco', error: error.message });
   }
 });
 
@@ -587,22 +591,24 @@ router.get('/contracts/blank', async (req, res) => {
  */
 router.get('/contracts/blank-template', async (req, res) => {
   try {
-    const lang = VALID_CONTRACT_LANGUAGES.includes(req.query.lang) ? req.query.lang : 'pt';
+    const idiomas = normalizeLanguages(req.query.idiomas ?? (req.query.lang ? [req.query.lang] : undefined));
+    const configRows = await query('SELECT * FROM configuracoes LIMIT 1');
+    const configuracao = configRows[0] || {};
     const pdfBuffer = await generateContractPdfBuffer({
-      idiomas: [lang],
+      idiomas,
       isBlank: true,
       venda: null,
       cliente: null,
       documento: null,
       veiculo: null,
-      configuracao: null,
+      configuracao,
     });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'inline; filename="contrato-em-branco.pdf"');
     return res.send(pdfBuffer);
   } catch (error) {
     console.error('Erro ao gerar contrato em branco:', error);
-    return res.status(500).json({ message: 'Erro ao gerar contrato em branco', error: error.message });
+    return res.status(error.statusCode || 500).json({ message: 'Erro ao gerar contrato em branco', error: error.message });
   }
 });
 

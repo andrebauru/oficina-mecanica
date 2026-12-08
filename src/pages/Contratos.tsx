@@ -1,3 +1,4 @@
+import { normalizeDocumentLanguages } from '../components/DocumentLanguages';
 import { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import {
@@ -42,15 +43,15 @@ interface VendaContrato {
 type IdiomaContrato = 'pt' | 'ja' | 'fil' | 'vi' | 'id' | 'en';
 
 const IDIOMAS_DISPONIVEIS: Array<{ value: IdiomaContrato; label: string }> = [
-  { value: 'pt', label: '🇧🇷 Português' },
   { value: 'ja', label: '🇯🇵 日本語' },
+  { value: 'pt', label: '🇧🇷 Português' },
   { value: 'fil', label: '🇵🇭 Tagalo' },
   { value: 'vi', label: '🇻🇳 Vietnamita' },
   { value: 'id', label: '🇮🇩 Indonésio' },
   { value: 'en', label: '🇺🇸 English' },
 ];
 
-const IDIOMAS_PADRAO: IdiomaContrato[] = ['pt', 'ja'];
+const IDIOMAS_PADRAO: IdiomaContrato[] = ['ja', 'pt'];
 
 const formatJPY = (value: number) =>
   new Intl.NumberFormat('ja-JP', {
@@ -211,10 +212,10 @@ const Contratos = () => {
               label="Idiomas"
               value={idiomasSelecionados}
               renderValue={(selected) => renderIdiomasSelecionados(selected as IdiomaContrato[])}
-              onChange={(e) => setIdiomasSelecionados(e.target.value as IdiomaContrato[])}
+              onChange={(e) => setIdiomasSelecionados(normalizeDocumentLanguages(e.target.value as IdiomaContrato[]))}
             >
               {IDIOMAS_DISPONIVEIS.map((idioma) => (
-                <MenuItem key={idioma.value} value={idioma.value}>{idioma.label}</MenuItem>
+                <MenuItem key={idioma.value} value={idioma.value} disabled={idioma.value === 'ja'}>{idioma.label}</MenuItem>
               ))}
             </Select>
           </FormControl>
