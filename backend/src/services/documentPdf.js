@@ -11,9 +11,17 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '
 function logoData() {
   return `data:image/svg+xml;base64,${fs.readFileSync(path.resolve(__dirname, '../../../src/assets/Hirata Logo.svg')).toString('base64')}`;
 }
+function headerLogoData() {
+  // Frame the visible artwork inside the original transparent 2000 × 2000 canvas.
+  // This viewBox is header-only; the watermark continues using the untouched SVG.
+  const svg = fs.readFileSync(path.resolve(__dirname, '../../../src/assets/Hirata Logo.svg'), 'utf8')
+    .replace('<svg ', '<svg viewBox="275 693 1460 587" ')
+    .replace('width="2000" height="2000"', 'width="1460" height="587"');
+  return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+}
 function decorateHtml(html) {
   return html.replace('</head>', `<style>
-    @page { size: A4; }
+    @page { size: A4; margin-top: 40mm; }
     body { position:relative; isolation:isolate; }
     .document-watermark { position:fixed; top:25%; left:15%; width:70%; opacity:.07; z-index:0; pointer-events:none; }
     .document-content { position:relative; z-index:1; }
@@ -39,9 +47,9 @@ async function renderDocumentPdf(html, company = {}, japaneseOnly = false) {
     await page.evaluateHandle('document.fonts.ready');
     return Buffer.from(await page.pdf({
       format: 'A4', printBackground: true, displayHeaderFooter: true,
-      headerTemplate: `<div style="font:8px sans-serif;width:100%;padding:0 12mm;display:flex;align-items:center;gap:12px"><img src="${logoData()}" style="height:35px"><span>${escapeHtml(company.nomeEmpresa || company.nome_empresa || 'Hirata Cars Shop')}<br>${escapeHtml(company.endereco || '')}<br>${escapeHtml(company.telefone || '')} ${escapeHtml(company.numeroAutorizacao || company.numero_autorizacao || '')}</span></div>`,
+      headerTemplate: `<div style="font:8px sans-serif;width:100%;padding:0 12mm;box-sizing:border-box;text-align:center;display:flex;flex-direction:column;align-items:center;gap:1mm"><img src="${headerLogoData()}" style="display:block;width:50mm;height:auto;flex-shrink:0"><span>${escapeHtml(company.nomeEmpresa || company.nome_empresa || 'Hirata Cars Shop')}<br>${escapeHtml(company.endereco || '')}<br>${escapeHtml(company.telefone || '')} ${escapeHtml(company.numeroAutorizacao || company.numero_autorizacao || '')}</span></div>`,
       footerTemplate: '<div style="font:9px sans-serif;width:100%;text-align:center">ページ <span class="pageNumber"></span> / <span class="totalPages"></span></div>',
-      margin: { top: '25mm', right: '14mm', bottom: '20mm', left: '14mm' },
+      margin: { top: '40mm', right: '14mm', bottom: '20mm', left: '14mm' },
     }));
   } finally { await browser.close(); }
 }
